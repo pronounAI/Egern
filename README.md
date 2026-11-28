@@ -20,3 +20,8 @@ https://raw.githubusercontent.com/pronounAI/Egern/main/egern.yaml
 我不生产水，我是大自然的搬运工
 懒人配置是各设置，分流，模块等的集合。分流,模块来自于互联网各大佬
 @RuCu6 @VirgilClyne @blackmatrix7 @DivineEngine @Maasea @key @app2smile @Peng-YM @NobyDa @Semporia
+## 小组件
+
+- 网络与订阅：[NetworkStatusWidget.js](widgets/network/NetworkStatusWidget.js)（流媒体解锁检测 + IP 风险评估）、[Subscription-Widget.js](widgets/network/Subscription-Widget.js)（订阅流量）、[TailscaleWidget.js](widgets/network/TailscaleWidget.js)（Tailscale 设备状态）
+- 服务器与家庭网络：[ServerMonitorWidget.js](widgets/server/ServerMonitorWidget.js)（SSH 服务器监控）、[adgrardhome.widget.js](widgets/server/adgrardhome.widget.js)（AdGuard Home 统计）
+- 生活：[Countdown-Widget.js](widgets/life/Countdown-Widget.js)（时光倒数，含农历和节日）
