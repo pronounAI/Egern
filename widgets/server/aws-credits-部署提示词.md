@@ -312,6 +312,8 @@ curl -s -H "Authorization: Bearer <Token>" http://<服务器地址>:8787/api/v1/
 7. 最后告诉我两样东西（这是填进小组件要用的）：API_URL（http://<服务器地址>:8787）和 API_TOKEN。并提醒我：填在 Egern「小组件」的 Env 里，不是脚本的 Env 里。
 
 安全要求：
+- 建议用 Tailscale 访问：内网流量全程加密，HTTP 在里面传是安全的。
+  走公网的话，HTTP 明文会泄露 Token，必须先上 HTTPS（本提示词不含 HTTPS 部署）。
 - 接口只绑我指定的那个地址（Tailscale 内网 IP 或 127.0.0.1），不要绑 0.0.0.0，不要为了图方便放行公网端口。
 - 服务以 awscredits 这个专用用户运行，不要以 root 运行。
 - Token 是钥匙，不要把它发到群聊或写进公开的地方。

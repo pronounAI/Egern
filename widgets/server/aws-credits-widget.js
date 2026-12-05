@@ -13,9 +13,9 @@
 //
 // 1. API_URL = 你自己服务器的地址 + 端口 8787，例如：
 //       http://<你的服务器地址>:8787
-//    服务器地址可以是 EC2 的公网 IP、域名，或者 Tailscale 里的内网 IP。
-//    用 Tailscale 内网 IP 最省事，不用给服务器开公网端口，
-//    但手机也必须连上同一个 Tailscale 网络才能访问。
+//    建议用 Tailscale 内网 IP：不用开公网端口，流量全程加密，
+//    HTTP 在里面传是安全的；手机也要连上同一个 Tailscale 网络。
+//    走公网 IP 或域名的话，HTTP 明文会泄露 Token，必须先上 HTTPS。
 // 2. API_TOKEN：Token 只存在服务器的 /etc/aws-credits-agent.env 里，
 //    用 SSH 连上你的 EC2 取出来：
 //       ssh <用户名>@<你的 EC2 地址>
