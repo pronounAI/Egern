@@ -1,15 +1,18 @@
-// Server Monitor Widget for Egern (自适应深浅色 + 纯透明模式)
+// Server Monitor Widget for Egern (自适应深浅色 + 纯透明模式 + 持久化缓存)
 // 环境变量：
 //   host, username, password 或 privateKey, port（默认 22）
 //   glass       = 1/true/yes/on → 完全透明模式，不设置任何背景（默认关闭，使用纯色深色/浅色背景）
-//   flag        = 任意 emoji，如 🇸🇬  → 大号组件标题栏左侧显示的国旗/图标（默认显示服务器图标）
-//   displayName = 自定义名称，如 "Oracle Singapore" → 大号组件标题（默认使用主机名）
+//   flag        = 任意 emoji，如 🇸🇬  → 标题栏左侧显示的国旗/图标（默认显示服务器图标）
+//   displayName = 自定义名称，如 "Oracle Singapore" → 组件标题（默认使用主机名）
 //
 // 中号组件（systemMedium）的各处间距/圆环大小已按调好的效果写死在代码里
 // （见 systemMedium 分支开头的 gapTitleToSpec / medGaugeSize / medStatRowGap 等常量），
 // 不再通过环境变量控制；如需再调整，直接改那几行的数值即可。
 
 export default async function (ctx) {
+  const CACHE_KEY = '_widget_cache_v1';
+  const META_KEY  = '_widget_meta_v1';
+
   // ---------- 工具函数 ----------
   const fmtBytes = b => {
     if (b >= 1e12) return (b / 1e12).toFixed(1) + 'T';
@@ -27,15 +30,64 @@ export default async function (ctx) {
     return [Math.round(b).toString(), 'B/s'];
   };
 
-  // ---------- 数据获取 ----------
-  let d;
-  try {
-    const { host, username, password, privateKey, port } = ctx.env;
-    if (!host || !username) throw new Error('请配置 host 和 username');
+  // 判断是否为严重性报错（配置缺失或认证失败）
+  const isFatalError = msg =>
+    /auth|authentication|permission denied|publickey|private\s*key|passphrase|handshake/i.test(msg);
 
-    const session = await ctx.ssh.connect({
+  // 右上角简短报错文案（中/大号用）
+  const formatShortError = msg => {
+    if (/timeout|timed out/i.test(msg)) return '连接超时';
+    if (/refused/i.test(msg)) return '连接被拒';
+    if (/dns|resolve|enotfound/i.test(msg)) return '解析失败';
+    if (/unreachable|network|offline|reset|closed|eof|socket/i.test(msg)) return '网络异常';
+    if (/采集|parse|empty/i.test(msg)) return '采集异常';
+    return '连接异常';
+  };
+
+  // 右上角超短报错文案（小号组件宽度有限）
+  const formatTinyError = msg => {
+    if (/timeout|timed out/i.test(msg)) return '超时';
+    if (/refused/i.test(msg)) return '被拒';
+    if (/dns|resolve|enotfound/i.test(msg)) return '解析';
+    if (/unreachable|network|offline|reset|closed|eof|socket/i.test(msg)) return '离线';
+    return '异常';
+  };
+
+  // ---------- 数据获取与持久化缓存 ----------
+  let d;
+  const { host, username, password, privateKey, port } = ctx.env;
+  const portNum = Number(port || 22);
+  const cachedWrap = ctx.storage.getJSON(CACHE_KEY);
+  const hasValidCache = Boolean(
+    host &&
+    cachedWrap &&
+    cachedWrap.host === host &&
+    cachedWrap.port === portNum &&
+    cachedWrap.data
+  );
+
+  let session;
+  try {
+    if (!host || !username) {
+      const cfgErr = new Error('请配置 host 和 username');
+      cfgErr.fatal = true;
+      throw cfgErr;
+    }
+
+    // 若切换了服务器，重置差值采样基线，避免新旧机器计数器相减产生异常尖峰
+    const prevMeta = ctx.storage.getJSON(META_KEY);
+    if (!prevMeta || prevMeta.host !== host || prevMeta.port !== portNum) {
+      ctx.storage.setJSON('_cpu', null);
+      ctx.storage.setJSON('_cpuH', []);
+      ctx.storage.setJSON('_memH', []);
+      ctx.storage.setJSON('_net', null);
+      ctx.storage.setJSON('_dsk', null);
+      ctx.storage.setJSON(META_KEY, { host, port: portNum });
+    }
+
+    session = await ctx.ssh.connect({
       host,
-      port: Number(port || 22),
+      port: portNum,
       username,
       ...(privateKey ? { privateKey } : { password }),
       timeout: 8000,
@@ -58,9 +110,12 @@ export default async function (ctx) {
     ];
 
     const { stdout } = await session.exec(cmds.join(` && echo '${SEP}' && `));
-    await session.close();
 
-    const p = stdout.split(SEP).map(s => s.trim());
+    const p = (stdout || '').split(SEP).map(s => s.trim());
+    if (p.length < 6 || !p[0]) {
+      throw new Error('采集输出不完整');
+    }
+
     const hostname = p[0] || 'server';
     const la = (p[1] || '0 0 0').split(' ');
     const load = [la[0], la[1], la[2]];
@@ -174,8 +229,36 @@ export default async function (ctx) {
       rxRate, txRate, netRx, netTx, temp, procs
     };
 
+    // 持久化保存最新成功快照
+    ctx.storage.setJSON(CACHE_KEY, {
+      host,
+      port: portNum,
+      ts: now,
+      data: d
+    });
+
   } catch (e) {
-    d = { error: String(e.message || e) };
+    const errMsg = String(e.message || e);
+    const fatal = Boolean(e.fatal) || isFatalError(errMsg) || !hasValidCache;
+
+    if (fatal) {
+      d = { error: errMsg };
+    } else {
+      // 非严重性报错且有持久化缓存：沿用缓存数据，仅标记右上角状态
+      d = {
+        ...cachedWrap.data,
+        staleError: errMsg,
+        staleErrorLabel: formatShortError(errMsg),
+        staleErrorShort: formatTinyError(errMsg),
+        cachedTs: cachedWrap.ts
+      };
+    }
+  } finally {
+    if (session) {
+      try {
+        await session.close();
+      } catch (_) {}
+    }
   }
 
   // ---------- 主题 ----------
@@ -206,7 +289,7 @@ export default async function (ctx) {
   const gaugeStrokeColor = pct => {
     if (pct >= 85) return '#FF453A';
     if (pct >= 60) return '#FF9F0A';
-    return '#30D158';
+    return '#FF9F0A';
   };
 
   const bg = glass
@@ -238,7 +321,7 @@ export default async function (ctx) {
     const r = 36;
     const cx = 50;
     const cy = 50;
-    const sw = 8; // 原 6，增加 2/3，内外各扩 1/3
+    const sw = 6; // 原 6，增加 2/3，内外各扩 1/3
     const strokeColor = gaugeStrokeColor(p);
 
     let svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'>`;
@@ -255,8 +338,8 @@ export default async function (ctx) {
       const endX = (cx + r * Math.cos(angle)).toFixed(2);
       const endY = (cy + r * Math.sin(angle)).toFixed(2);
       const largeArc = p > 50 ? 1 : 0;
-      const d = `M ${cx} ${cy - r} A ${r} ${r} 0 ${largeArc} 1 ${endX} ${endY}`;
-      svg += `<path d='${d}' fill='none' stroke='${strokeColor}' stroke-width='${sw}' stroke-linecap='round'/>`;
+      const pathD = `M ${cx} ${cy - r} A ${r} ${r} 0 ${largeArc} 1 ${endX} ${endY}`;
+      svg += `<path d='${pathD}' fill='none' stroke='${strokeColor}' stroke-width='${sw}' stroke-linecap='round'/>`;
     }
 
     svg += `</svg>`;
@@ -372,7 +455,7 @@ export default async function (ctx) {
     ]
   });
 
-  // ---------- 错误态 ----------
+  // ---------- 严重性错误态（无可用缓存或配置/鉴权错误） ----------
   if (d.error) {
     return {
       type: 'widget',
@@ -421,9 +504,10 @@ export default async function (ctx) {
 
   // ---------- 锁屏 ----------
   if (ctx.widgetFamily === 'accessoryInline') {
+    const suffix = d.staleError ? ` ⚠️${d.staleErrorShort}` : '';
     return {
       type: 'widget',
-      children: [{ type: 'text', text: `${d.hostname}  CPU ${d.cpuPct}%  MEM ${d.memPct}%` }]
+      children: [{ type: 'text', text: `${d.hostname}  CPU ${d.cpuPct}%  MEM ${d.memPct}%${suffix}` }]
     };
   }
 
@@ -442,10 +526,10 @@ export default async function (ctx) {
         },
         {
           type: 'text',
-          text: 'CPU',
+          text: d.staleError ? 'CPU!' : 'CPU',
           font: { size: 'caption2' },
           textAlign: 'center',
-          textColor: C.muted
+          textColor: d.staleError ? C.warn : C.muted
         },
         { type: 'spacer' }
       ]
@@ -477,7 +561,19 @@ export default async function (ctx) {
               font: { size: 'headline', weight: 'bold' },
               textColor: C.text,
               maxLines: 1
-            }
+            },
+            ...(d.staleError
+              ? [
+                  { type: 'spacer' },
+                  {
+                    type: 'image',
+                    src: 'sf-symbol:exclamationmark.triangle.fill',
+                    color: C.warn,
+                    width: 10,
+                    height: 10
+                  }
+                ]
+              : [])
           ]
         },
         {
@@ -498,13 +594,9 @@ export default async function (ctx) {
 
   // ---------- 小号 ----------
   // 2026-11-13 B 方案 v2：三环并排 + 分割线（只改小号，中/大号与锁屏分支未动）
-  // 布局：标题行（国旗 + 名称 14 号字 + 在线绿点）→ CPU/MEM/DISK 三个小圆环一排
+  // 布局：标题行（国旗 + 名称 14 号字 + 在线绿点/右上角非严重报错）→ CPU/MEM/DISK 三个小圆环一排
   //      → 1px 分割线（复用中号的 hDivider）→ 底部实时网速
-  // 收窄：padding 从 [16,10,16,10] 改为 [8,8,8,8]，圆环从 42 放大到 44，根 gap 从 6 加到 8，
-  // 上下留空约从 20pt 收到 11pt；首尾弹性 spacer 保留，内容仍垂直居中。
   if (ctx.widgetFamily === 'systemSmall') {
-    // 小号专用的迷你圆环：与通用 gaugeSvg 同一套画法，但弧线颜色按指标固定，
-    // 只定义在小号分支里，不影响中/大号用的 gauge / gaugeCircleOnly。
     const smallRingSvg = (pct, color) => {
       const p = Math.max(0, Math.min(100, pct));
       const r = 36;
@@ -530,7 +622,6 @@ export default async function (ctx) {
       return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
     };
 
-    // 单个迷你环：环 44 + 环内百分比 + 下方标签；三个并排 132pt，左右 padding 收到 8 后内容宽 139pt
     const miniRing = (label, pct, color) => ({
       type: 'stack',
       direction: 'column',
@@ -565,6 +656,41 @@ export default async function (ctx) {
       ]
     });
 
+    const smallRightStatus = d.staleError
+      ? [
+          {
+            type: 'stack',
+            direction: 'row',
+            alignItems: 'center',
+            gap: 2,
+            children: [
+              {
+                type: 'image',
+                src: 'sf-symbol:exclamationmark.triangle.fill',
+                color: C.warn,
+                width: 9,
+                height: 9
+              },
+              {
+                type: 'text',
+                text: d.staleErrorShort,
+                font: { size: 10, weight: 'medium' },
+                textColor: C.warn,
+                maxLines: 1
+              }
+            ]
+          }
+        ]
+      : [
+          {
+            type: 'image',
+            src: 'sf-symbol:circle.fill',
+            color: statusColor,
+            width: 7,
+            height: 7
+          }
+        ];
+
     return {
       type: 'widget',
       padding: [8, 8, 8, 8],
@@ -590,19 +716,13 @@ export default async function (ctx) {
             {
               type: 'text',
               text: displayName,
-              font: { size: 14, weight: 'bold' }, // 小号标题：caption1(12) → 14，稍大一点
+              font: { size: 14, weight: 'bold' },
               textColor: C.text,
               maxLines: 1,
-              minScale: 0.8
+              minScale: 0.75
             },
             { type: 'spacer' },
-            {
-              type: 'image',
-              src: 'sf-symbol:circle.fill',
-              color: statusColor,
-              width: 7,
-              height: 7
-            }
+            ...smallRightStatus
           ]
         },
         {
@@ -639,7 +759,7 @@ export default async function (ctx) {
     };
   }
 
-  // ---------- 中号（数值已按你调好的效果写死，不再依赖环境变量） ----------
+  // ---------- 中号（数值已按调好的效果写死，不再依赖环境变量） ----------
   if (ctx.widgetFamily === 'systemMedium') {
     const gapTitleToSpec   = 3;
     const gapSpecToDivider = 5;
@@ -699,6 +819,40 @@ export default async function (ctx) {
       ]
     });
 
+    const medRightStatus = d.staleError
+      ? [
+          {
+            type: 'image',
+            src: 'sf-symbol:exclamationmark.triangle.fill',
+            color: C.warn,
+            width: 11,
+            height: 11
+          },
+          {
+            type: 'text',
+            text: d.staleErrorLabel,
+            font: { size: 'caption2', weight: 'medium' },
+            textColor: C.warn,
+            maxLines: 1,
+            minScale: 0.8
+          }
+        ]
+      : [
+          {
+            type: 'image',
+            src: 'sf-symbol:circle.fill',
+            color: statusColor,
+            width: 7,
+            height: 7
+          },
+          {
+            type: 'text',
+            text: statusText,
+            font: { size: 'caption2', weight: 'medium' },
+            textColor: C.text
+          }
+        ];
+
     return {
       type: 'widget',
       padding: [0, 14],
@@ -727,22 +881,11 @@ export default async function (ctx) {
               text: displayName,
               font: { size: 'subheadline', weight: 'bold' },
               textColor: C.text,
-              maxLines: 1
+              maxLines: 1,
+              minScale: 0.8
             },
             { type: 'spacer' },
-            {
-              type: 'image',
-              src: 'sf-symbol:circle.fill',
-              color: statusColor,
-              width: 7,
-              height: 7
-            },
-            {
-              type: 'text',
-              text: statusText,
-              font: { size: 'caption2', weight: 'medium' },
-              textColor: C.text
-            }
+            ...medRightStatus
           ]
         },
 
@@ -812,6 +955,40 @@ export default async function (ctx) {
   }
 
   // ---------- 大号 ----------
+  const largeRightStatus = d.staleError
+    ? [
+        {
+          type: 'image',
+          src: 'sf-symbol:exclamationmark.triangle.fill',
+          color: C.warn,
+          width: 13,
+          height: 13
+        },
+        {
+          type: 'text',
+          text: d.staleErrorLabel,
+          font: { size: 'subheadline', weight: 'medium' },
+          textColor: C.warn,
+          maxLines: 1,
+          minScale: 0.8
+        }
+      ]
+    : [
+        {
+          type: 'image',
+          src: 'sf-symbol:circle.fill',
+          color: statusColor,
+          width: 9,
+          height: 9
+        },
+        {
+          type: 'text',
+          text: statusText,
+          font: { size: 'subheadline', weight: 'medium' },
+          textColor: C.text
+        }
+      ];
+
   return {
     type: 'widget',
     padding: 16,
@@ -838,22 +1015,11 @@ export default async function (ctx) {
             text: displayName,
             font: { size: 22, weight: 'bold' },
             textColor: C.text,
-            maxLines: 1
+            maxLines: 1,
+            minScale: 0.8
           },
           { type: 'spacer' },
-          {
-            type: 'image',
-            src: 'sf-symbol:circle.fill',
-            color: statusColor,
-            width: 9,
-            height: 9
-          },
-          {
-            type: 'text',
-            text: statusText,
-            font: { size: 'subheadline', weight: 'medium' },
-            textColor: C.text
-          }
+          ...largeRightStatus
         ]
       },
       {
