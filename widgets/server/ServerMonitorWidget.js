@@ -212,7 +212,7 @@ export default async function (ctx) {
   const bg = glass
     ? {}
     : {
-        backgroundColor: { light: '#FFFFFF', dark: '#121111' }
+        backgroundColor: { light: '#FAF8F0', dark: '#121111' }
       };
 
   // ---------- 通用组件 ----------
