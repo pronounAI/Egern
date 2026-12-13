@@ -32,8 +32,8 @@ export default async function(ctx) {
   };
 
   // ---------- 颜色：深浅自适应 ----------
-  // v4：背景改浅米白纯色，不用渐变。浅色 #F5F1E8（原版米白），深色 #0B0D12 纯色
-  const BG = { light: '#F5F1E8', dark: '#0B0D12' };
+  // v4：背景改浅米白纯色，不用渐变。浅色 #F5F1E8（原版米白），深色 #1A2029 纯色
+  const BG = { light: '#F5F1E8', dark: '#1A2029' };
   const TITLE = { light: '#4A5A70', dark: '#D5E2F1' };
   const AMOUNT = { light: '#16283F', dark: '#FFFFFF' };
   const MUTED = { light: '#5F6F84', dark: '#A9BDD4' };

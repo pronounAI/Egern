@@ -28,10 +28,10 @@ export default async function(ctx) {
     "https://api.tailscale.com/api/v2/tailnet/-/devices?fields=all";
 
   const COLORS = {
-    bg: { light: "#F4F1EA", dark: "#0D0D12" },
-    card: { light: "#FFFFFF", dark: "#17171D" },
-    border: { light: "#E3DDD0", dark: "#26262E" },
-    tile: { light: "#FFFFFF", dark: "#1C1C27" },
+    bg: { light: "#F4F1EA", dark: "#1A2029" },
+    card: { light: "#FFFFFF", dark: "#252D38" },
+    border: { light: "#E3DDD0", dark: "#333E4D" },
+    tile: { light: "#FFFFFF", dark: "#2B3542" },
     white: { light: "#1C1C1E", dark: "#F4F4F5" },
     secondary: { light: "#6B7280", dark: "#8E8EA3" },
     muted: { light: "#6E6E7A", dark: "#6E6E7A" },
@@ -39,7 +39,7 @@ export default async function(ctx) {
     red: { light: "#D92D20", dark: "#FF453A" },
     orange: { light: "#9A5B00", dark: "#FBBF24" },
     ip: { light: "#3A4356", dark: "#C9C9D1" },
-    divider: { light: "#E3DED2", dark: "#26262E" },
+    divider: { light: "#E3DED2", dark: "#333E4D" },
     pillBg: { light: "#D9F0DF", dark: "#1E2B22" },
     pillBgError: { light: "#FCEBD0", dark: "#3A2A17" }
   };

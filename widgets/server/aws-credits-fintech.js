@@ -9,7 +9,7 @@ const CACHE_KEY = "aws_credits_widget_cache_v1";
 
 // ==================== 深浅模式自适应色板 ====================
 const C = {
-  bg: { light: "#F8F6F1", dark: "#0B0D12" },
+  bg: { light: "#F8F6F1", dark: "#1A2029" },
   cardBg: { light: "#FFFFFF", dark: "rgba(255,255,255,0.05)" },
   cardBorder: { light: "rgba(0,0,0,0.07)", dark: "rgba(255,255,255,0.08)" },
   pillBg: { light: "rgba(0,0,0,0.06)", dark: "rgba(255,255,255,0.08)" },
