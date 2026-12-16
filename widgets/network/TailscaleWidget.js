@@ -1,7 +1,7 @@
-// TailscaleWidget-v11.2.js
+// TailscaleWidget-v12.2.js
 // Tailscale 设备状态小组件 — Egern
 //
-// v11.2 更新:
+// v12.2 更新:
 //   1. 小号 / 中号 / 未配置界面图标统一为 logoTile(24, 16)
 //   2. 重绘 Tailscale 官方样式图标（3×3 圆点）
 //   3. 大号副标题读取控制台设备名，设备名 / 副标题 / 密钥提醒左对齐
@@ -126,6 +126,20 @@ export default async function(ctx) {
     small: 3,
     medium: 3,
     large: 4
+  };
+
+  // 大号布局常量（A=LOGO/标题/API，B=设备卡，C=分割线/更新时间）
+  // A、C 位置固定；A-B、B-C 间距 10；B 卡间距 8、flex 平分高度
+  const LARGE = {
+    padding: 16,        // A、C 离组件边缘距离
+    gap: 8,             // B 组卡间距（也是根 gap）
+    abGap: 10,          // A-B 间距
+    bcGap: 10,          // B-C 间距
+    logo: 30,           // LOGO 尺寸
+    logoMark: 18,       // LOGO 内图案尺寸
+    logoTitleGap: 6,    // LOGO-标题间距
+    titleSize: 18,      // 标题字号
+    subtitleSize: 10    // 副标题字号
   };
 
   // ==========================================
@@ -343,96 +357,72 @@ export default async function(ctx) {
   // 7. Device cards
   // ==========================================
 
-  function makeCard(item, mode, compact) {
-    const device = item.device;
-    const status = getStatus(device);
-    const ip = getIP(device);
+  function cardData(item) {
+    return {
+      device: item.device,
+      status: getStatus(item.device),
+      ip: getIP(item.device),
+      name: item.label
+    };
+  }
 
-    const name = item.label;
+  function smallCard(item) {
+    const { status, name } = cardData(item);
 
-    // ------------------------------------------
-    // SMALL
-    // ------------------------------------------
+    return stack("row", [
+      deviceIcon(item.icon, 16),
 
-    if (mode === "small") {
-      return stack("row", [
-        deviceIcon(item.icon, 16),
+      stack("column", [
+        text(name, 11, COLORS.white, "semibold", { minScale: 1 })
+      ], { alignItems: "start", gap: 0, width: 60 }),
 
-        stack("column", [
-          text(name, 11, COLORS.white, "semibold", {
-            minScale: 1
-          })
-        ], {
-          alignItems: "start",
-          gap: 0,
-          width: 60
-        }),
+      spacer(),
 
-        spacer(),
+      stack("column", [
+        statusEl(status, 7, 10, 1)
+      ], { alignItems: "start", gap: 0, width: 36 })
+    ], { gap: 4 });
+  }
 
-        stack("column", [
-          statusEl(status, 7, 10, 1)
-        ], {
-          alignItems: "start",
-          gap: 0,
-          width: 36
-        })
-      ], {
-        gap: 4
-      });
+  function mediumCard(item) {
+    const { device, status, ip, name } = cardData(item);
+    const kd = keyDaysLeft(device);
+
+    const nameLines = [text(name, 13, COLORS.white, "semibold")];
+    if (kd !== null) {
+      nameLines.push(text("密钥 " + kd + " 天到期", 9.5, COLORS.orange));
     }
 
-    // ------------------------------------------
-    // MEDIUM
-    // ------------------------------------------
+    return stack("row", [
+      deviceIcon(item.icon, 16),
 
-    if (mode === "medium") {
-      const kd = keyDaysLeft(device);
+      stack("column", nameLines, {
+        alignItems: "start",
+        gap: kd !== null ? 2 : 0,
+        width: 76
+      }),
 
-      const nameLines = [
-        text(name, 13, COLORS.white, "semibold")
-      ];
+      stack("column", [
+        statusEl(status, 7, 11)
+      ], { alignItems: "start", gap: 0, width: 54 }),
 
-      if (kd !== null) {
-        nameLines.push(
-          text("密钥 " + kd + " 天到期", 9.5, COLORS.orange)
-        );
-      }
+      spacer(),
 
-      return stack("row", [
-        deviceIcon(item.icon, 16),
+      text(ip, 11, COLORS.ip)
+    ], {
+      gap: 8,
+      padding: [7, 12],
+      backgroundColor: COLORS.card,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: COLORS.border
+    });
+  }
 
-        stack("column", nameLines, {
-          alignItems: "start",
-          gap: kd !== null ? 2 : 0,
-          width: 76
-        }),
-
-        stack("column", [
-          statusEl(status, 7, 11)
-        ], {
-          alignItems: "start",
-          gap: 0,
-          width: 54
-        }),
-
-        spacer(),
-
-        text(ip, 11, COLORS.ip)
-      ], {
-        gap: 8,
-        padding: [7, 12],
-        backgroundColor: COLORS.card,
-        borderRadius: 10,
-        borderWidth: 1,
-        borderColor: COLORS.border
-      });
-    }
-
-    // ------------------------------------------
-    // LARGE
-    // ------------------------------------------
-
+  // 大号卡：四列 图标/名称/状态/IP，flex:1 平分 B 组高度
+  // 3 台时卡更高、4 台时卡更矮；列间 spacer 平分，gap 必须为 0
+  function largeCard(item, shownCount) {
+    const { device, status, ip, name } = cardData(item);
     const kd = keyDaysLeft(device);
 
     const nameLines = [
@@ -440,7 +430,6 @@ export default async function(ctx) {
         textAlign: "left"
       }))
     ];
-
     if (kd !== null) {
       nameLines.push(
         leftAlign(text("密钥 " + kd + " 天到期", 9.5, COLORS.orange, "regular", {
@@ -449,49 +438,29 @@ export default async function(ctx) {
       );
     }
 
-    // 大号卡片统一四列
-    // 图标 / 名称信息 / 状态 / IP
-    // 名称信息左对齐，状态列定宽，IP 右对齐
-
     return stack("row", [
       deviceIcon(item.icon, 20),
-
       spacer(),
 
       stack("column", nameLines, {
-        alignItems: "start",
-        gap: 2,
-        width: 60
+        alignItems: "start", gap: 2, width: 60
       }),
 
       spacer(),
 
       stack("column", [
         statusEl(status, 8, 11)
-      ], {
-        alignItems: "start",
-        gap: 0,
-        width: 44
-      }),
+      ], { alignItems: "start", gap: 0, width: 44 }),
 
       spacer(),
 
       stack("row", [
         spacer(),
-        text(ip, 11, COLORS.ip, "regular", {
-          textAlign: "right"
-        })
-      ], {
-        gap: 0,
-        width: 80
-      })
+        text(ip, 11, COLORS.ip, "regular", { textAlign: "right" })
+      ], { gap: 0, width: 80 })
     ], {
-      // 大号等距布局：
-      // 左右内边距 = 列间距，使红线标注的 5 段空白宽度一致
-      // 列宽固定：图标 20 / 名称 60 / 状态 44 / IP 80
-      // 列间用 3 个 spacer 平分剩余空间，gap 必须为 0
       gap: 0,
-      padding: compact ? [8, 20] : [15, 20],
+      padding: shownCount === LIMITS.large ? [8, 20] : [15, 20],
       flex: 1,
       backgroundColor: COLORS.card,
       borderRadius: 12,
@@ -500,11 +469,17 @@ export default async function(ctx) {
     });
   }
 
+  function makeCard(item, mode, shownCount) {
+    if (mode === "small") return smallCard(item);
+    if (mode === "medium") return mediumCard(item);
+    return largeCard(item, shownCount);
+  }
+
   // ==========================================
   // 8. Main widget
   // ==========================================
 
-  function makeWidget(devices, family, error) {
+  function makeWidget(devices, family, error, stats) {
 
     const isSmall = family === "systemSmall";
     const isMedium = family === "systemMedium";
@@ -553,14 +528,16 @@ export default async function(ctx) {
     // ------------------------------------------
 
     if (isSmall) {
-      const online = onlineCount(devices);
+      // 在线数按 tailnet 全部注册设备算，不是只算名单里的
+      const online = stats ? stats.online : onlineCount(devices);
+      const total = stats ? stats.total : devices.length;
 
       const footer = error
         ? text("API 异常", 13, COLORS.orange, "semibold", {
             textAlign: "center"
           })
         : text(
-            online + "/" + devices.length + " 在线",
+            online + "/" + total + " 在线",
             13,
             COLORS.secondary,
             "semibold",
@@ -579,10 +556,12 @@ export default async function(ctx) {
 
         children: [
           stack("row", [
-            logoTile(24, 16),
+            logoTile(23, 15),
             text("Tailscale", 16, COLORS.white, "bold")
           ], {
-            gap: 8
+            // gap 补 3：LOGO 左移 2 且小 1 后，标题位置保持不变
+            gap: 11,
+            padding: [0, 0, 0, -2]
           }),
 
           ...shown.map(item => makeCard(item, "small")),
@@ -644,17 +623,15 @@ export default async function(ctx) {
     // LARGE
     // ------------------------------------------
 
-    const compact = shown.length === LIMITS.large;
-
     const cards = shown.map(item =>
-      makeCard(item, "large", compact)
+      makeCard(item, "large", shown.length)
     );
 
     return {
       type: "widget",
       backgroundColor: COLORS.bg,
-      padding: 16,
-      gap: 8,
+      padding: LARGE.padding,
+      gap: LARGE.gap,
 
       refreshAfter: new Date(
         Date.now() + 5 * 60 * 1000
@@ -662,23 +639,21 @@ export default async function(ctx) {
 
       children: [
         stack("row", [
-          // LOGO + 标题一组，间距 6（改这里调 LOGO-标题间距）
+          // LOGO + 标题一组
           stack("row", [
-            logoTile(30, 18),
+            logoTile(LARGE.logo, LARGE.logoMark),
 
             stack("column", [
               text(
                 "Tailscale Network",
-                18,
+                LARGE.titleSize,
                 COLORS.white,
                 "bold"
               ),
 
               text(
-                extra > 0
-                  ? "设备状态监控 · v6"
-                  : "设备状态监控 · v6",
-                10,
+                "设备状态监控 · v12.2",
+                LARGE.subtitleSize,
                 COLORS.muted
               )
             ], {
@@ -698,15 +673,15 @@ export default async function(ctx) {
           gap: 0
         }),
 
-        // A-B 间距 = gap 8 + 2 = 10
-        spacer(2),
+        // A-B 间距 = gap + spacer = LARGE.abGap
+        spacer(LARGE.abGap - LARGE.gap),
 
         // B 组：每张卡 flex:1 平分 A、C 之间的剩余高度，
         // 3 台时卡更高、4 台时卡更矮，卡间距保持 8
         ...cards,
 
-        // B-C 间距 = gap 8 + 2 = 10
-        spacer(2),
+        // B-C 间距 = gap + spacer = LARGE.bcGap
+        spacer(LARGE.bcGap - LARGE.gap),
 
         hDivider(),
 
@@ -824,7 +799,13 @@ export default async function(ctx) {
     return makeWidget(
       result,
       ctx.widgetFamily,
-      null
+      null,
+      {
+        online: allDevices.filter(
+          d => d.connectedToControl === true
+        ).length,
+        total: allDevices.length
+      }
     );
 
   } catch (error) {
