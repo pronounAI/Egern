@@ -492,6 +492,7 @@ export default async function(ctx) {
       // 列间用 3 个 spacer 平分剩余空间，gap 必须为 0
       gap: 0,
       padding: compact ? [8, 20] : [15, 20],
+      flex: 1,
       backgroundColor: COLORS.card,
       borderRadius: 12,
       borderWidth: 1,
@@ -621,9 +622,7 @@ export default async function(ctx) {
             logoTile(24, 16),
 
             text(
-              extra > 0
-                ? "Tailscale Network +" + extra
-                : "Tailscale Network",
+              "Tailscale Network",
               15,
               COLORS.white,
               "bold"
@@ -655,7 +654,7 @@ export default async function(ctx) {
       type: "widget",
       backgroundColor: COLORS.bg,
       padding: 16,
-      gap: compact ? 8 : 11,
+      gap: 8,
 
       refreshAfter: new Date(
         Date.now() + 5 * 60 * 1000
@@ -663,37 +662,51 @@ export default async function(ctx) {
 
       children: [
         stack("row", [
-          logoTile(28, 16),
+          // LOGO + 标题一组，间距 6（改这里调 LOGO-标题间距）
+          stack("row", [
+            logoTile(32, 18),
 
-          stack("column", [
-            text(
-              "Tailscale Network",
-              18,
-              COLORS.white,
-              "bold"
-            ),
+            stack("column", [
+              text(
+                "Tailscale Network",
+                18,
+                COLORS.white,
+                "bold"
+              ),
 
-            text(
-              extra > 0
-                ? "设备状态监控 · 共 " + devices.length + " 台"
-                : "设备状态监控",
-              11,
-              COLORS.muted
-            )
+              text(
+                extra > 0
+                  ? "设备状态监控 · v6"
+                  : "设备状态监控 · v6",
+                10,
+                COLORS.muted
+              )
+            ], {
+              alignItems: "start",
+              gap: 2
+            })
           ], {
-            alignItems: "start",
-            gap: 2,
-            flex: 1
+            gap: 6
           }),
+
+          // 标题-API 间距由这个弹性 spacer 撑开，
+          // API 贴右边缘，间距自动变大
+          spacer(),
 
           apiPill(error, true)
         ], {
-          gap: 10
+          gap: 0
         }),
 
+        // A-B 间距 = gap 8 + 2 = 10
+        spacer(2),
+
+        // B 组：每张卡 flex:1 平分 A、C 之间的剩余高度，
+        // 3 台时卡更高、4 台时卡更矮，卡间距保持 8
         ...cards,
 
-        spacer(),
+        // B-C 间距 = gap 8 + 2 = 10
+        spacer(2),
 
         hDivider(),
 
