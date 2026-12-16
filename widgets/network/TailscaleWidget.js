@@ -11,7 +11,7 @@
 //   小号 / 中号: 固定显示 3 个设备
 //   大号: 最多显示 4 个设备
 //
-// 设备: AWS / iPhone / Muse
+// 设备: aws / egern / muse
 // API:  Tailscale API v2 fields=all
 // 刷新: 5 分钟
 // 配色: 深色中性黑 / 浅色米白，自适应
@@ -99,17 +99,17 @@ export default async function(ctx) {
 
   const TARGETS = [
     {
-      label: "AWS",
+      label: "aws",
       hostname: "ip-172-31-42-162",
       icon: "server"
     },
     {
-      label: "iPhone",
+      label: "egern",
       hostname: "egern-iphone",
       icon: "phone"
     },
     {
-      label: "Muse",
+      label: "muse",
       hostname: "muse",
       icon: "monitor"
     }
@@ -344,11 +344,6 @@ export default async function(ctx) {
     const ip = getIP(device);
 
     const name = item.label;
-    // 大号副标题：优先显示控制台里的设备名（MagicDNS 名称第一段）
-    // 取不到时回退到脚本里配置的 hostname
-    const hostname = device && device.name
-      ? String(device.name).split(".")[0]
-      : item.hostname;
 
     // ------------------------------------------
     // SMALL
@@ -437,9 +432,6 @@ export default async function(ctx) {
 
     const nameLines = [
       leftAlign(text(name, 13, COLORS.white, "semibold", {
-        textAlign: "left"
-      })),
-      leftAlign(text(hostname, 9.5, COLORS.muted, "regular", {
         textAlign: "left"
       }))
     ];
