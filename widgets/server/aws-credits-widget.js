@@ -1,5 +1,5 @@
 // AWS Credits 小组件 — 优化版（Egern generic）
-// v11 2026-12-07：小号柱状图卡保持 132 宽、左右居中，标题 13→15、到期日 11→10
+// v1.3 2026-12-16：三尺寸卡片全去玻璃；中号 C 组字体 9/7、小号只留到期年月日；v1.1 大号 A/B/C 分组，大号改 A/B/C 分组布局（A 标题带 LOGO、B1 余额卡占 6/B2 明细卡占 4 两列一行、C 日期组），中号小号不动
 // 布局结构与原版一致，仅做视觉优化：玻璃态卡片 + 环境光渐变 + 渐变进度条/柱状图 + 缓存降级
 // 原版：https://raw.githubusercontent.com/pronounAI/Egern/main/widgets/server/aws-credits-widget.js
 // 规范：先读 egern-widget-spec.md — 仅用 widget/stack/text/image/spacer/date，禁 HTML 标签与原生模糊滤镜，SVG 全单引号
@@ -73,6 +73,15 @@ export default async function(ctx) {
       children
     };
     if (opts.height !== undefined) card.height = opts.height;
+    if (opts.plain) {
+      // 去玻璃：纯色卡面、无渐变无阴影，边框保留一圈细线
+      delete card.backgroundGradient;
+      delete card.shadowColor;
+      delete card.shadowRadius;
+      delete card.shadowOffset;
+      card.backgroundColor = { light: '#FFFFFF', dark: '#252D38' };
+      card.borderColor = { light: '#E3DCCB', dark: '#333E4D' };
+    }
     return card;
   }
 
@@ -272,61 +281,102 @@ export default async function(ctx) {
         children: [
           { type: 'spacer' },
           createGlassCard([chartImage(112, 44, creditBars())],
-            { padding: 10, gap: 0, alignItems: 'center' }),
+            { padding: 10, gap: 0, alignItems: 'center', plain: true }),
           { type: 'spacer' }
         ]
       },
-      txt(expiryText + (endDate ? ' · ' + endDate : ''), 8, 'semibold', expiryColor),
+      txt(endDate || '到期日未提供', 8, 'semibold', expiryColor),
       { type: 'spacer' }
     ];
     return base;
   }
 
   // ================================
-  // 大号 v9：在 v8 基础上只改两处，其他保持不变
-  //  1) 底部到期日 11→12、Updated 9→10，各增大一号；底部高约 16→17，总高约 363pt，仍 ≤364pt。
-  //  2) 柱状图每根柱宽缩小原来的 1/6：柱宽系数 0.62→0.62×5/6≈0.517，
-  //     柱宽 31→26（301/6≈50.2 的槽位，柱居中，柱间距随之变宽）。只传给大号，
-  //     小号仍用默认 0.62，柱宽不变。
+  // 大号分组布局 v1（2026-12-16）：
+  //  A 标题组：aws LOGO（同中号）+ 竖线 + AWS Credits，固定顶部
+  //  B 两卡组：占中间剩余高度，B1 余额卡 flex 6、B2 明细卡 flex 4
+  //  C 日期组：到期日 + 刷新时间，固定底部；A-B 间距 10，B-C 间距 8
+  //  B2 明细压小并排两列三行，每格：色点 + 名称·百分比 / 金额
   // ================================
   if (family === 'systemLarge' || family === 'systemExtraLarge') {
-    base.padding = [20, 10, 20, 10];
-    base.gap = 8;
-    const heroCard = createGlassCard([
-      txt('AWS Credits', 12, 'bold', TITLE),
-      txt(money(remaining) + ' ' + cur, 24, 'bold', AMOUNT, { minScale: 0.7 }, 'Menlo'),
-      chartImage(301, 48, creditBars(), 0.62 * 5 / 6)
-    ], { padding: 8, gap: 6, height: 116 });
+    base.padding = [14, 14, 12, 14]; // 左右 14 同中号，A/B/C 左缘对齐
+    base.gap = 0;
 
-    const listRows = credits.map((c, i) => {
+    // A 标题组
+    const titleGroup = {
+      type: 'stack', direction: 'row', alignItems: 'center', gap: 8,
+      children: [
+        {
+          type: 'stack', direction: 'column', width: 38, gap: 0,
+          children: [txt('aws', 23, 'bold', AMOUNT), awsSmile]
+        },
+        {
+          type: 'stack', width: 1, height: 22,
+          backgroundColor: DIVIDER, children: []
+        },
+        txt('AWS Credits', 15, 'bold', TITLE),
+        { type: 'spacer' },
+        ...(isStale ? [txt('缓存', 10, 'semibold', WARN)] : [])
+      ]
+    };
+
+    // B1 余额卡：金额 + 柱状图（图高随卡变高加到 72）
+    const balanceCard = createGlassCard([
+      txt(money(remaining) + ' ' + cur, 20, 'bold', AMOUNT,
+        { minScale: 0.7 }, 'Menlo'),
+      chartImage(282, 88, creditBars(), 0.62 * 5 / 6)
+    ], { padding: 12, gap: 10, flex: 6, plain: true });
+
+    // B2 明细卡：两列三行
+    const detailCell = (c, i) => {
       const ci = Number(c.initial || 0);
       const cr = Number(c.remaining || 0);
       const cp = ci > 0 ? cr / ci * 100 : 0;
       return {
-        type: 'stack', direction: 'row', alignItems: 'center', gap: 8, height: 18,
+        type: 'stack', direction: 'row', alignItems: 'center', gap: 6, flex: 1,
         children: [
           {
-            type: 'stack', width: 8, height: 8,
+            type: 'stack', width: 7, height: 7,
             backgroundColor: BAR_HEX[i % BAR_HEX.length], borderRadius: 4, children: []
           },
-          txt(shortName(c.description, c.credit_id) + ' · ' + Math.round(cp) + '%',
-            12, 'regular', TITLE, { flex: 1 }),
-          txt(money(cr), 12, 'semibold', AMOUNT, { minScale: 0.8 }, 'Menlo')
+          txt(shortName(c.description, c.credit_id) + ' · ' + money(cr) + ' · ' + Math.round(cp) + '%',
+            10, 'regular', TITLE, { flex: 1, minScale: 0.7, textAlign: 'left' })
         ]
       };
-    });
-    const listCard = createGlassCard(listRows, { padding: 12, gap: 8, height: 174 });
+    };
+    const detailRows = [];
+    for (let r = 0; r < credits.length; r += 2) {
+      detailRows.push({
+        type: 'stack', direction: 'row', alignItems: 'center', gap: 12, flex: 1,
+        children: [
+          detailCell(credits[r], r),
+          ...(credits[r + 1] ? [detailCell(credits[r + 1], r + 1)] : [{ type: 'spacer' }])
+        ]
+      });
+    }
+    const detailCard = createGlassCard(detailRows, { padding: 10, gap: 4, flex: 4, plain: true });
+
+    // B 两卡组
+    const cardsGroup = {
+      type: 'stack', direction: 'column', gap: 8, flex: 1,
+      children: [balanceCard, detailCard]
+    };
+
+    // C 日期组
+    const dateGroup = {
+      type: 'stack', direction: 'row', alignItems: 'center',
+      children: [
+        txt(endDate + ' · ' + expiryText, 9, 'semibold', AMOUNT, { flex: 1 }),
+        txt(updatedText, 7, 'regular', DIM)
+      ]
+    };
 
     base.children = [
-      heroCard,
-      listCard,
-      {
-        type: 'stack', direction: 'row', alignItems: 'center',
-        children: [
-          txt(endDate + ' · ' + expiryText, 12, 'semibold', AMOUNT, { flex: 1 }),
-          txt(updatedText, 10, 'regular', DIM)
-        ]
-      }
+      titleGroup,
+      { type: 'spacer', length: 10 },
+      cardsGroup,
+      { type: 'spacer', length: 8 },
+      dateGroup
     ];
     return base;
   }
@@ -418,7 +468,7 @@ export default async function(ctx) {
   };
   const mergedCard = createGlassCard(
     [hero, { type: 'spacer', length: 5 }, metricsRow],
-    { padding: 8, gap: 0, height: 75 }
+    { padding: 8, gap: 0, height: 75, plain: true }
   );
 
   // v6：到期日 13→12（缩小一号），其他保持不变
@@ -430,9 +480,9 @@ export default async function(ctx) {
           : days < 0 ? '已过期 ' + (-days) + ' 天'
           : days === 0 ? '今天到期' : days + '天后到期') +
         (endDate ? ' · ' + endDate : ''),
-        12, 'semibold', AMOUNT, { flex: 1, minScale: 0.65 }
+        9, 'semibold', AMOUNT, { flex: 1, minScale: 0.65 }
       ),
-      txt(updatedText, 10, 'regular', DIM, { minScale: 0.7 })
+      txt(updatedText, 7, 'regular', DIM, { minScale: 0.7 })
     ]
   };
 
