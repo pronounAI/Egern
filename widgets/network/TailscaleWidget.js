@@ -11,7 +11,7 @@
 //   小号 / 中号: 固定显示 3 个设备
 //   大号: 最多显示 4 个设备
 //
-// 设备: aws / egern / muse
+// 设备: aws / egern / muse / tokyo（小号/中号显示前 3 台，大号显示 4 台）
 // API:  Tailscale API v2 fields=all
 // 刷新: 5 分钟
 // 配色: 深色中性黑 / 浅色米白，自适应
@@ -112,6 +112,11 @@ export default async function(ctx) {
       label: "muse",
       hostname: "muse",
       icon: "monitor"
+    },
+    {
+      label: "tokyo",
+      hostname: "ip-172-31-44-74",
+      icon: "server"
     }
   ];
 
@@ -778,17 +783,19 @@ export default async function(ctx) {
     }
 
     const result = TARGETS.map(target => {
-      const expected = normalize(target.hostname);
+      // 控制台设备名（label）与主机名任一对上即可，
+      // 某台改了主机名也不会显示成未知
+      const expected = [
+        normalize(target.label),
+        normalize(target.hostname)
+      ];
 
       const device = allDevices.find(d => {
         const hostname = normalize(d.hostname);
-        const magicName = normalize(d.name);
+        const magicName = normalize(d.name).split(".")[0];
 
-        return (
-          hostname === expected ||
-          magicName === expected ||
-          magicName.startsWith(expected + ".")
-        );
+        return expected.includes(hostname) ||
+          expected.includes(magicName);
       }) || null;
 
       return {
