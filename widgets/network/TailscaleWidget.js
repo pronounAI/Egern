@@ -664,7 +664,7 @@ export default async function(ctx) {
         stack("row", [
           // LOGO + 标题一组，间距 6（改这里调 LOGO-标题间距）
           stack("row", [
-            logoTile(32, 18),
+            logoTile(30, 18),
 
             stack("column", [
               text(
